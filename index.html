@@ -3224,6 +3224,10 @@ g.bots=g.bots.map(o=>_9l(o,me));return g
 }
 const _6n=new WeakMap();
 let smoothNow=0,_3o=null,_67=0;
+// Room snapshots go through a relayed WebSocket, so their arrival spacing is uneven when the
+// network is jittery. Give remote poses a slightly longer interpolation window, sized from the
+// worst recent gap (only dense, in-game snapshots count, not the sparse idle heartbeat).
+let _netGaps=[],_netRecvAt=0,_netHoldMs=110;
 function viewPose(p){
 const v=_6n.get(p);if(!v)return p;
 if(v.now===smoothNow)return v.current;
@@ -3245,12 +3249,22 @@ v.now=smoothNow;return v.current=b
 function _e8(next){
 if(next.rid!==game.rid||next.t<game.t)return;
 const old=allPeople(),_9m=_1((next.t-game.t)*1000,17,85);
-smoothNow=performance.now();
+const recvNow=performance.now(),hostDt=(next.t-game.t)*1000;
+smoothNow=recvNow;
+if(hostDt<=150){
+if(_netRecvAt){const gap=recvNow-_netRecvAt;if(gap>0&&gap<800){_netGaps.push(gap);if(_netGaps.length>24)_netGaps.shift()}}
+}
+_netRecvAt=recvNow;
+if(hostDt<=150&&_netGaps.length){
+let peak=0;for(const gap of _netGaps)if(gap>peak)peak=gap;
+const floor=lanMode==='rooms'?110:45;
+_netHoldMs=_1(max(floor,peak*1.15),floor,260)
+}
 for(const p of[...next.players,...next.bots]){
 if(p.occluded||p.status!=='in'&&p.status!=='held')continue;
 let o=old.find(a=>a.id===p.id);
 if(!o||o.occluded||o.status!==p.status||dist(o,p)>3.34)continue;
-_6n.set(p,{a:viewPose(o),since:smoothNow,interval:p.id===me?min(38,_9m):_9m})
+_6n.set(p,{a:viewPose(o),since:smoothNow,interval:p.id===me?min(38,_9m):_netHoldMs})
 }
 game=next;
 let f=selfPlayer(),ack=_1m.get(f?.ack);
@@ -3272,7 +3286,7 @@ i.act|i.hold<<1|i.skill<<2|i.jump<<3|i.cut<<4|i.sprint<<5|i.pickup<<6|i.zoom<<7,
 }
 }
 let lag=.063,_2c=null,_1m=new Map();
-function resetPrediction(){_1m.clear();_2c=null;lag=.063}
+function resetPrediction(){_1m.clear();_2c=null;lag=.063;_netGaps.length=0;_netRecvAt=0;_netHoldMs=lanMode==='rooms'?110:45}
 function _eb(a){
 if(!Array.isArray(a)||a.length!==13||a[12]!==game.rid||!a.every(Number.isFinite))return;
 const k=a[6];
