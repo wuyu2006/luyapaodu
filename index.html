@@ -1705,7 +1705,7 @@ function _8e(p){return p.role==='fish'&&bank(p.x,p.z)<(p.simple?5.35:3.95)&&!p.l
 function atHot(p){return dist(sites[game.hot],p)<8.15}
 function enterGame(data){
 switchMap(data.area);state='play';game=data;_66=performance.now();_3n=0;paused=false;_30=false;report=null;zoomMap=false;_4o=0;_3o=null;_67=0;
-const p=selfPlayer();look=p.yaw;eyeLevel=_2o(p.x,p.z);eyeDrop=0;_4m=0;pitch=p.role==='guard'?-.075:-.158;film=null;droneView=false;resetPrediction();
+ const p=selfPlayer();look=p.yaw;eyeLevel=_2o(p.x,p.z);eyeDrop=0;_4m=0;pitch=p.role==='guard'?-.075:-.158;film=null;droneView=false;resetPrediction();if(!host)_selfLocal=_selfDrive(p);
 _13();_22();$('home').hidden=true;$('hud').hidden=false;
 if(p.role==='fish'&&!game.practice&&!game.race){
 for(let i=0;i<3;i++){let n=p.kit[i];if(n)P.have[i]=P.have[i].filter(x=>x!==n)}
@@ -1756,7 +1756,7 @@ if(walkable(sx,sz)){p.x=sx;p.z=sz;return}
 if(walkable(p.x,z))p.z=z;
 if(walkable(x,p.z))p.x=x
 }
-function _8f(p,i,dt){
+function _8f(p,i,dt,_localOnly=false){
 if(p.status!=='in')return;
 p.gripCd=max(0,p.gripCd-dt);p.gripAnim=max(0,p.gripAnim-dt);
 if(!p.drone)p.yaw=p.phase&&(p.phase!=='charge'||p.simple)?p.castYaw:i.yaw;
@@ -1791,7 +1791,7 @@ p.fast=!!(i.sprint&&m>.1&&!p.exhausted&&p.carry===null&&!_4p);
 let _co=false;
 if(i.jump&&pose===0&&!_4p&&p.stam>=24&&!p.leap&&p.carry===null){
 p.leap=.51;p.stam-=23;p.vx=(m>.1?i.x/m:sin(p.yaw))*9.1;p.vz=(m>.1?i.z/m:-cos(p.yaw))*9.1;
-if(!_1a)_36(p,11)
+ if(!_localOnly&&!_1a)_36(p,11)
 }
 let _1b=(_1a?p.carry!==null?4.18:p.fast?8.88:5.18:(p.fast?8.38:4.81)*_8i[2])*(p.stance===2?.274:p.stance===1?.565:1);
 p.leap=max(0,p.leap-dt);let drag=_co?(m>.1?5.1:1.8):m>.1?20:32;
@@ -1804,8 +1804,11 @@ p.moving=!_4p&&(m>.12||hypot(p.vx,p.vz)>.73);
 if(p.moving)p.step+=dt*(p.fast?15.8:p.stance===2?5.17:p.stance===1?8.45:10.6)*_1(hypot(p.vx,p.vz)/_1b,.36,1.2);
 let _4q=coverAt(p.x,p.z);
 p.cover=_4q?_4q.kind:-1;
-if(!_1a&&p.moving&&floor(game.t*1.33)!==floor((game.t-dt)*1.33))_36(p,p.fast?(_4q?21:16):p.sneak?3.5:_4q?10:6);
+if(!_localOnly&&!_1a&&p.moving&&floor(game.t*1.33)!==floor((game.t-dt)*1.33))_36(p,p.fast?(_4q?21:16):p.sneak?3.5:_4q?10:6);
 p.stam=_1(p.stam+dt*(p.fast?-(_1a?14:14.6)/_8i[3]:p.sneak?19:13),0,100);
+// A guest's own device runs this same locomotion code (with action inputs stripped) and
+// publishes the resulting pose. Host-side action/exit/carry logic must not run a second time.
+if(_localOnly)return;
 if(!_1a&&i.skill)_cp(p);
 if(!_1a){
 if(!p.moving||!p.leap&&m<.1&&i.act)_1h(p,i,dt);
@@ -1830,9 +1833,16 @@ cap.status='caught';event('pay','押送完成 +'+(_64+v)+' 鱼币',p.id);
 }
 }
 }
+function _applyLocalPose(p){
+ const a=p.localPose;if(!a)return;
+ if(!_selfDrive(p)||performance.now()-p.localPoseAt>450){p.localPose=null;return}
+ p.x=a.x;p.z=a.z;p.yaw=a.yaw;p.vx=a.vx;p.vz=a.vz;p.stance=a.stance;
+ p.step=a.step;p.leap=a.leap;p.stam=a.stam;p.lowPose=a.lowPose;p.flatPose=a.flatPose;
+ p.moving=a.moving;p.fast=a.fast;p.sneak=a.sneak;p.exhausted=a.exhausted;
+}
 function updateWorld(dt){
 let g=game,prev=g.t;if(g.done)return;g.t+=dt;
-if(g.practice||g.race){if(g.race&&g.t>=90){g.done=true;return}for(let p of g.players){let i=inputById[p.id]||{x:0,z:0,yaw:p.yaw};_8f(p,i,dt);i.act=i.skill=i.cut=i.jump=i.pickup=false;i.stance=i.lure=i.drop=-1;p.exit=0}return}
+if(g.practice||g.race){if(g.race&&g.t>=90){g.done=true;return}for(let p of g.players){let i=inputById[p.id]||{x:0,z:0,yaw:p.yaw};_8f(p,i,dt);i.act=i.skill=i.cut=i.jump=i.pickup=false;i.stance=i.lure=i.drop=-1;p.exit=0;_applyLocalPose(p)}return}
 _cq();
 let _4r=g.t%239;
 let rain=_4r>124&&_4r<162;
@@ -1843,9 +1853,10 @@ g.blocked=pick(free)?.id??-1;g.hot=(g.hot+7)%sites.length
 }
 for(let p of g.players){
 if(inputById[p.id]?.updated!=null&&g.t-inputById[p.id].updated>.96)delete inputById[p.id];
-const i=inputById[p.id]||{x:0,z:0,yaw:p.yaw};
-_8f(p,i,dt);i.act=i.skill=i.cut=i.jump=i.pickup=false;i.stance=i.lure=i.drop=-1
-}
+ const i=inputById[p.id]||{x:0,z:0,yaw:p.yaw};
+ _8f(p,i,dt);i.act=i.skill=i.cut=i.jump=i.pickup=false;i.stance=i.lure=i.drop=-1;
+ _applyLocalPose(p)
+ }
 for(let b of g.bots)_cr(b,dt);
 _cs(dt);
 let live=g.players.some(f=>f.role==='fish'&&f.status==='in'),held=g.players.some(f=>f.status==='held');
@@ -3224,12 +3235,39 @@ g.bots=g.bots.map(o=>_9l(o,me));return g
 }
 const _6n=new WeakMap();
 let smoothNow=0,_3o=null,_67=0;
+// Own-device movement: every guest runs the locomotion half of _8f on its own player every
+// render frame and publishes that pose. The host keeps authoritative gameplay, but accepts
+// the publisher's position instead of replaying a delayed input there. This map/list names
+// the fields the publisher owns so an incoming host snapshot can update everything else
+// without rolling the local character back to a network echo.
+const _selfPoseKeys='x z yaw stance lowPose flatPose step moving fast sneak leap vx vz stam exhausted cover'.split(' ');
+let _selfLocal=false,_selfPoseAt=0;
+function _selfDrive(p){return !!p&&p.status==='in'&&!p.phase&&!p.drone&&!(p.role==='guard'&&p.carry!=null)}
+// The host uses each pose immediately for authoritative world updates, but renders it from a
+// small timestamped buffer. Sync and hold only ever move later, so a jittery arrival never pulls
+// the playback cursor backwards or forwards in a visible jump.
+const _hostView=new WeakMap();
+function _hostPoseAt(p,now){
+ const h=p.localPoseHistory;if(!h?.length||!p.localPose||p.localPoseSync==null)return;
+ const hold=_1((p.localPosePeak||0)+40,50,220),at=now-p.localPoseSync-hold;
+ let a=h[0],b=h[0],t=0;
+ if(at>=h.at(-1).stamp){a=b=h.at(-1);t=1}
+ else if(at>h[0].stamp)for(let i=h.length-1;i>0;i--)if(h[i-1].stamp<=at){a=h[i-1];b=h[i];t=(at-a.stamp)/(b.stamp-a.stamp);break}
+ const o={...p};
+ for(const k of['x','z','lowPose','flatPose','step','leap'])o[k]=lerp(a[k],b[k],t);
+ o.yaw=a.yaw+_8(a.yaw,b.yaw)*t;return o
+}
 // Room snapshots go through a relayed WebSocket, so their arrival spacing is uneven when the
 // network is jittery. Give remote poses a slightly longer interpolation window, sized from the
 // worst recent gap (only dense, in-game snapshots count, not the sparse idle heartbeat).
 let _netGaps=[],_netRecvAt=0,_netHoldMs=110;
 function viewPose(p){
-const v=_6n.get(p);if(!v)return p;
+ if(_selfLocal&&p.id===me)return p;
+ if(host&&p.localPose){
+  const hc=_hostView.get(p);if(hc?.now===smoothNow)return hc.v;
+  const hp=_hostPoseAt(p,smoothNow);if(hp){_hostView.set(p,{now:smoothNow,v:hp});return hp}
+ }
+ const v=_6n.get(p);if(!v)return p;
 if(v.now===smoothNow)return v.current;
 const t=_1((smoothNow-v.since)/v.interval,0,1);
 if(t>=1){_6n.delete(p);return p}
@@ -3247,9 +3285,11 @@ if(a.flo&&b.flo)b.flo={x:lerp(a.flo.x,b.flo.x,t),y:lerp(a.flo.y,b.flo.y,t),z:ler
 v.now=smoothNow;return v.current=b
 }
 function _e8(next){
-if(next.rid!==game.rid||next.t<game.t)return;
-const old=allPeople(),_9m=_1((next.t-game.t)*1000,17,85);
-const recvNow=performance.now(),hostDt=(next.t-game.t)*1000;
+ if(next.rid!==game.rid||next.t<game.t)return;
+ const old=allPeople(),_9m=_1((next.t-game.t)*1000,17,85);
+ const localPose=_selfDrive(next.players.find(p=>p.id===me)),keepLocal=localPose&&_selfLocal;
+ const savedSelf=keepLocal?Object.fromEntries(_selfPoseKeys.map(k=>[k,selfPlayer()[k]])):null;
+ const recvNow=performance.now(),hostDt=(next.t-game.t)*1000;
 smoothNow=recvNow;
 if(hostDt<=150){
 if(_netRecvAt){const gap=recvNow-_netRecvAt;if(gap>0&&gap<800){_netGaps.push(gap);if(_netGaps.length>24)_netGaps.shift()}}
@@ -3260,41 +3300,64 @@ let peak=0;for(const gap of _netGaps)if(gap>peak)peak=gap;
 const floor=lanMode==='rooms'?110:45;
 _netHoldMs=_1(max(floor,peak*1.15),floor,260)
 }
-for(const p of[...next.players,...next.bots]){
-if(p.occluded||p.status!=='in'&&p.status!=='held')continue;
-let o=old.find(a=>a.id===p.id);
-if(!o||o.occluded||o.status!==p.status||dist(o,p)>3.34)continue;
-_6n.set(p,{a:viewPose(o),since:smoothNow,interval:p.id===me?min(38,_9m):_netHoldMs})
-}
-game=next;
-let f=selfPlayer(),ack=_1m.get(f?.ack);
+ for(const p of[...next.players,...next.bots]){
+ if(p.occluded||p.status!=='in'&&p.status!=='held')continue;
+ if(p.id===me&&localPose)continue;
+ let o=old.find(a=>a.id===p.id);
+ if(!o||o.occluded||o.status!==p.status||dist(o,p)>3.34)continue;
+ _6n.set(p,{a:viewPose(o),since:smoothNow,interval:p.id===me?min(38,_9m):_netHoldMs})
+ }
+ game=next;
+ if(localPose){
+  if(keepLocal){
+   const local=old.find(p=>p.id===me),fresh=selfPlayer();
+   Object.assign(local,fresh);
+   for(const k of _selfPoseKeys)local[k]=savedSelf[k];
+   game.players[game.players.indexOf(fresh)]=local;
+  }else _selfLocal=true;
+ }else _selfLocal=false;
+ let f=selfPlayer(),ack=_1m.get(f?.ack);
 if(ack){
 lag=lerp(lag,_1((smoothNow-ack)/1000,.014,.54),.26);
 for(let k of _1m.keys())if(k<=f.ack)_1m.delete(k)
 }
 _8a()
 }
-function _e9(now){
-const i=_75(),o=_3o;
-let _ea=!o||i.pickup||i.drop>=0||o.lift!==i.lift||o.zoom!==i.zoom||i.act||i.skill||i.stance>=0||i.jump||i.cut||i.lure>=0||o.hold!==i.hold||o.sprint!==i.sprint||
-abs(_8(o.yaw,i.yaw))>.001||abs(i.x-o.x)+abs(i.z-o.z)>.002||abs(i.side-o.side)+abs(i.forward-o.forward)>.002;
-if(_ea||now-_67>=238){
-const id=++_an;
-_1m.set(id,now);if(_1m.size>48)_1m.delete(_1m.keys().next().value);
-sendNet({t:'input',a:[id,round(i.x*511),round(i.z*511),round(i.yaw*10000),round(i.side*127),round(i.forward*127),
-i.act|i.hold<<1|i.skill<<2|i.jump<<3|i.cut<<4|i.sprint<<5|i.pickup<<6|i.zoom<<7,i.stance,i.lure,i.drop,i.lift,game.t,game.rid]});_3o=i;_67=now
+function _e9(now,i=_75()){
+ const o=_3o;
+ let _ea=!o||i.pickup||i.drop>=0||o.lift!==i.lift||o.zoom!==i.zoom||i.act||i.skill||i.stance>=0||i.jump||i.cut||i.lure>=0||o.hold!==i.hold||o.sprint!==i.sprint||
+ abs(_8(o.yaw,i.yaw))>.001||abs(i.x-o.x)+abs(i.z-o.z)>.002||abs(i.side-o.side)+abs(i.forward-o.forward)>.002;
+ if(_ea||now-_67>=32){
+ const id=++_an;
+ _1m.set(id,now);if(_1m.size>48)_1m.delete(_1m.keys().next().value);
+ sendNet({t:'input',a:[id,round(i.x*511),round(i.z*511),round(i.yaw*10000),round(i.side*127),round(i.forward*127),
+ i.act|i.hold<<1|i.skill<<2|i.jump<<3|i.cut<<4|i.sprint<<5|i.pickup<<6|i.zoom<<7,i.stance,i.lure,i.drop,i.lift,game.t,game.rid]});_3o=i;_67=now
+ }
 }
+// Position packets reuse the already-whitelisted 13-number input envelope (bit 8 of a[6]).
+// No server change or new message type is needed. The negated room tag in slot 12 makes
+// un-updated hosts reject these as ordinary input; updated hosts route them to the pose.
+function _selfPoseSend(now,p){
+ if(!_selfLocal||now-_selfPoseAt<20)return;
+ _selfPoseAt=now;
+ sendNet({t:'input',a:[now,round(p.x*1000),round(p.z*1000),round(p.yaw*10000),round(p.vx*1000),round(p.vz*1000),
+ 256|(p.moving?1:0)|(p.fast?2:0)|(p.sneak?4:0)|(p.exhausted?8:0),p.stance,round(p.step*1000),round(p.leap*1000),round(p.stam*10),
+ Math.round(p.lowPose*1000)+Math.round(p.flatPose*1000)*1001,~game.rid]});
 }
 let lag=.063,_2c=null,_1m=new Map();
-function resetPrediction(){_1m.clear();_2c=null;lag=.063;_netGaps.length=0;_netRecvAt=0;_netHoldMs=lanMode==='rooms'?110:45}
+function resetPrediction(){_1m.clear();_2c=null;lag=.063;_netGaps.length=0;_netRecvAt=0;_netHoldMs=lanMode==='rooms'?110:45;_selfLocal=false;_selfPoseAt=0}
 function _eb(a){
-if(!Array.isArray(a)||a.length!==13||a[12]!==game.rid||!a.every(Number.isFinite))return;
-const k=a[6];
-return{id:a[0],time:a[11],x:a[1]/511,z:a[2]/511,yaw:a[3]/10000,side:a[4]/127,forward:a[5]/127,
-act:k&1,hold:k&2,skill:k&4,jump:k&8,cut:k&16,sprint:k&32,pickup:k&64,zoom:k&128,stance:a[7],lure:a[8],drop:a[9],lift:a[10]}
+ if(!Array.isArray(a)||a.length!==13||!a.every(Number.isFinite))return;
+ const k=a[6];
+ if(a[12]!==game.rid&&!(k&256&&a[12]===~game.rid))return;
+ if(k&256)return{stamp:a[0],pose:{stamp:a[0],x:a[1]/1000,z:a[2]/1000,yaw:a[3]/10000,vx:a[4]/1000,vz:a[5]/1000,
+  moving:!!(k&1),fast:!!(k&2),sneak:!!(k&4),exhausted:!!(k&8),stance:a[7],step:a[8]/1000,leap:a[9]/1000,stam:a[10]/10,
+  lowPose:(a[11]%1001)/1000,flatPose:Math.floor(a[11]/1001)/1000}};
+ return{id:a[0],time:a[11],x:a[1]/511,z:a[2]/511,yaw:a[3]/10000,side:a[4]/127,forward:a[5]/127,
+ act:k&1,hold:k&2,skill:k&4,jump:k&8,cut:k&16,sprint:k&32,pickup:k&64,zoom:k&128,stance:a[7],lure:a[8],drop:a[9],lift:a[10]}
 }
 function predicted(p){
-if(host||!_3o||p.status!=='in'||p.phase){_2c=null;return p}
+ if(host||_selfLocal||!_3o||p.status!=='in'||p.phase){_2c=null;return p}
 const f=p.drone||p,i=_3o,dt=min(realDt,.064);
 if(!_2c||_2c.air!==!!p.drone||dist(_2c,f)>6)_2c={x:f.x,z:f.z,air:!!p.drone};
 let g=_2c,_e=p.role==='guard';
@@ -3416,9 +3479,19 @@ if(p&&d.t==='choose'&&!_r()){
 Object.assign(p,_6q(d.p,id));_1d()
 }
 if(p&&d.t==='input'&&_r()&&d.a){
-let a=_eb(d.a);if(!a)return;
-const who=game.players.find(p=>p.id===id);if(!who||who.status!=='in'||a.id<=(who.ack||0))return;
-who.ack=a.id;
+ let a=_eb(d.a);if(!a)return;
+ const who=game.players.find(p=>p.id===id);if(!who)return;
+ if(a.pose){
+  if(!_selfDrive(who)||a.stamp<=(who.localPoseStamp||0))return;
+  const recv=performance.now();
+  if(!who.localPose){who.localPoseHistory=[];who.localPoseSync=recv-a.stamp;who.localPosePeak=0}
+  const hist=who.localPoseHistory||(who.localPoseHistory=[]);
+  hist.push(a.pose);if(hist.length>72)hist.shift();
+  who.localPoseStamp=a.stamp;who.localPose=a.pose;who.localPoseAt=recv;
+  who.localPosePeak=Math.max(who.localPosePeak,recv-a.stamp-who.localPoseSync);return
+ }
+ if(who.status!=='in'||a.id<=(who.ack||0))return;
+ who.ack=a.id;
 let old=inputById[id]||{},x=_1(+a.x||0,-1,1),z=_1(+a.z||0,-1,1),m=max(1,hypot(x,z));
 inputById[id]={updated:game.t,seenAt:old.act?old.seenAt:a.time,intentYaw:old.act?old.intentYaw:a.yaw,pickup:!!(a.pickup||old.pickup),drop:Number.isInteger(a.drop)&&a.drop>=0&&a.drop<8?a.drop:old.drop??-1,lift:_1(+a.lift||0,-1,1),zoom:!!a.zoom,x:x/m,z:z/m,yaw:_1(+a.yaw||0,-100,100),forward:_1(+a.forward||0,-1,1),side:_1(+a.side||0,-1,1),stance:a.stance===1||a.stance===2?a.stance:old.stance??-1,jump:!!(a.jump||old.jump),cut:!!(a.cut||old.cut),lure:Number.isInteger(a.lure)&&a.lure>=0&&a.lure<=2?a.lure:(old.lure??-1),act:!!(a.act||old.act),skill:!!(a.skill||old.skill),hold:!!a.hold,sprint:!!a.sprint}
 }
@@ -3966,8 +4039,21 @@ while(_3n>=1/60&&!game.done){updateWorld(1/60);_3n-=1/60}
 if(!game.solo&&(now-_56>=(lanMode==='rooms'?48:33)||game.done)){
 _9v();_56=now
 }
-}else if(state==='play'&&(now-_56>=32||_2i||_3d>=0||skill||action||stanceTap>=0||_2h||_1r||_1q>=0||_ac!==_a9())){
-_ac=_a9();_e9(now);_56=now
+}else if(state==='play'){
+ const i=_75(),p=selfPlayer();_ac=_a9();_56=now;
+ if(_selfLocal&&_selfDrive(p)){
+  // Run the same locomotion on this device immediately. Strip only action inputs so casting,
+  // capture, drops and exit remain host-authoritative; unlike predicted() this is real physics
+  // (acceleration, stance, sprint exhaustion, jumps, walls) and keeps the character in sync here
+  // without waiting for the host's snapshot round trip.
+  // Snapshot field lists omit vx/vz (they used to be host-only), so seed them on first use.
+  if(!Number.isFinite(p.vx))p.vx=0;if(!Number.isFinite(p.vz))p.vz=0;
+  _8f(p,{...i,act:false,skill:false,cut:false,pickup:false,drop:-1,lift:0,zoom:false,lure:-1},min(realDt,.064),true);
+  _e9(now,i);_selfPoseSend(now,p)
+ }else{
+  if(_selfLocal)_selfLocal=false;
+  _e9(now,i)
+ }
 }
 _8a()
 }
