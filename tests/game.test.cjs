@@ -23,7 +23,7 @@ function client(send=()=>{}){
   program.runInContext(env);
   const run=code=>vm.runInContext(code,env);
   run(`
-    _76();P.sound=false;lanMode='rooms';_1o={readyState:1,bufferedAmount:0,send};
+    _76();P.sound=false;_1o={readyState:1,bufferedAmount:0,send};
     const fishData={id:0,role:'fish',kit:[0,0,0],name:'A'},guardData={id:1,role:'guard',kit:[0,0,0],name:'B'};
     room={list:[fishData,guardData]};
     function begin(){
@@ -179,7 +179,7 @@ test('远端姿态走最短转角，遮挡、乱序帧和过期局号不泄露�
 test('暴露后脱身只奖励一次，站立撤离会发出信号，蹲下进入不会',()=>{
   const {run}=client();
   run('const {fish,guard}=begin();fish.stam=10;fish.pursued=true;updatePursuit(fish,STEP)');
-  assert(run('fish.threat===1'));
+  assert(run('fish.evading&&fish.unseen===0&&!Object.hasOwn(fish,"threat")'));
   run('fish.pursued=false;fish.sneak=true;fish.cover=1;for(let k=0;k<120;k++)updatePursuit(fish,STEP)');
   assert(run('fish.stam===35&&!fish.evading'));
   run('fish.pursued=true;updatePursuit(fish,STEP);fish.pursued=false;updatePursuit(fish,3)');
@@ -244,7 +244,7 @@ test('断流后停止推算，重连丢弃旧动作并在全量帧后恢复移�
   assert(Math.abs(host.run('guard.x')-guest.run('localPlayer().x'))<.02)
 });
 
-test('直连回包比 60 Hz 物理步更快时，半帧内的姿态和起飞不会切换两次',()=>{
+test('房间回包比 60 Hz 物理步更快时，半帧内的姿态和起飞不会切换两次',()=>{
   for(const input of [{stance:1},{skill:true}]){
     const out=[],host=client(s=>out.push(s)),guest=client(s=>host.receive(1,s));
     guest.run('host=false;me=1');
@@ -355,4 +355,237 @@ test('第三人称动作连续混合，手动抛投支持按住、松开和剪�
     player.phase==='flight'&&Number.isFinite(pose.float[1])&&pose.rise<.42`));
   assert(run(`input.cut=true;simulatePose(input);!player.phase&&pose.cast>.7&&pose.cast<1`));
   assert(run(`input.cut=false;for(let j=0;j<40;j++)simulatePose(input);pose.cast<.001`))
+});
+
+test('旧版装备扣除身上那一件再入库，重复迁移、换装与批量购买不复制装备',()=>{
+  const {run}=client();
+  run(`
+    P=migrateProfile({..._aj(),cash:3000,have:[[0,2,3],[0,2],[0,1]],kit:[3,2,0]});
+    const once=JSON.stringify(P.stock);
+  `);
+  assert(run("P.stock[0][2]===1&&P.stock[0][3]===0&&P.stock[1][2]===0&&P.stock[2][1]===1"));
+  assert(run("!('have' in P)&&JSON.stringify(migrateProfile(P).stock)===once"));
+  assert(run("acquireGear(0,1,4)&&P.cash===2120&&P.stock[0][1]===4&&P.kit[0]===3"));
+  assert(run("wearGear(0,1)&&P.stock[0][1]===3&&P.stock[0][3]===1"));
+  assert(run("!wearGear(0,1)&&!wearGear(0,4)&&wearGear(0,0)&&P.stock[0][1]===4"));
+  assert(run("!acquireGear(0,4)&&!acquireGear(1,1,-1)&&!acquireGear(2,1,1.2)&&!acquireGear(99,0)&&P.cash===2120"));
+  assert(run("!wearGear(1,-1)&&!acquireGear(0,0)&&!acquireGear(0,1,100)"))
+});
+
+test('四张地图被捕分级扣款，当场结算、断线与重复结算只记一笔，安全仓库和外观保留',()=>{
+  const {run}=client();
+  run(`
+    _at=makeWorld=()=>{};
+    function caughtAt(n,cash){
+      P=migrateProfile({..._aj(),cash,kit:[4,3,2],skin:10,skins:[0,10],bag:[{f:0,t:0,w:.4,v:50}]});
+      P.stock[0][4]=3;
+      room.list[0]={...fishData,kit:P.kit.slice(),skin:P.skin};
+      switchMap(n);
+      const {fish,guard}=begin();
+      fish.bag=[{f:12,t:4,v:760,w:5}];
+      if(P.kit.some(Boolean)||fish.kit[0]!==4)return false;
+      _8h(guard,fish);_8h(guard,fish);if(guard.carry!==null||guard.caught!==1||fish.status!=='caught')return false;_8a();
+      const first=P.cash;
+      _8a();fish.status='caught';game.done=true;_8a();_4n();settleCapture(fish);
+      return first===P.cash&&P.captures===1&&P.paid===report.bill.paid&&P.bag.length===1&&P.bag[0].v===50&&
+        P.skin===10&&P.skins.length===2&&P.stock[0][4]===3&&!P.kit.some(Boolean)&&report.p.kit.join(',')==='4,3,2'
+    }
+  `);
+  for(const [area,due] of [100,300,3000,10000].entries()){
+    assert(run('caughtAt('+area+',10050)'));
+    assert.equal(run('P.cash'),10050-due);
+    assert.equal(run('report.bill.due'),due)
+  }
+  assert(run('caughtAt(3,37)&&P.cash===0&&P.paid===37&&report.bill.due===10000'))
+});
+
+test('正常撤离退还配装和鱼获，超时不扣罚款，练习、竞速及抓捕方不损失配装',()=>{
+  const {run}=client();
+  run(`
+    P=migrateProfile({..._aj(),cash:910,kit:[2,2,1]});
+    room.list[0]={...fishData,kit:P.kit.slice()};
+    const {fish}=begin();fish.bag=[{f:7,t:2,v:201,w:2.6}];
+    fish.status='out';fish.evac=-1;game.done=true;_8a();_4n();
+  `);
+  assert(run("P.kit.join(',')==='2,2,1'&&P.wins===1&&P.bag.length===1&&P.best===201&&P.log[7].n===1&&P.cash===910"));
+  assert(run(`
+    [[true,false],[false,true]].every(([practice,race])=>{
+      enterGame(makeGame(room.list,true,practice,race));
+      selfPlayer().status='caught';
+      return !settleCapture(selfPlayer())&&P.cash===910&&P.kit[0]===2
+    })
+  `));
+  assert(run("me=1;enterGame(makeGame(room.list));!settleCapture({...selfPlayer(),status:'held'})&&P.kit[0]===2"));
+  assert(run("begin();selfPlayer().status='late';game.done=true;_8a();!report.bill&&P.captures===0&&P.cash===910&&P.kit[0]===0"))
+});
+
+test('直购不重复扣款，红色只进奖池，40 抽保底、不重复且集齐后停止扣费',()=>{
+  const {run}=client();
+  assert(run("skins.filter(a=>a[3]).length===9&&skins.filter(a=>a[3]).every(a=>a[3]>=5000&&a[3]<1000000&&a[2]<=4)"));
+  assert(run("skins.filter(a=>a[2]===5).length===2&&specialSkins.every(i=>skins[i][2]===5&&!skins[i][3])"));
+  assert(run("drawFinish()===null&&P.draws===0&&P.pity===0&&!buyFinish(1)"));
+  assert(run("P.cash=500000;buyFinish(1)&&!buyFinish(1)&&!buyFinish(10)&&!buyFinish(42)&&P.skin===1&&P.cash===361200&&skins[1][3]===138800"));
+  assert(run(`
+    const gearPrize=drawFinish(()=>.12);
+    P.stock[gearPrize.k][gearPrize.n]===1&&P.pity===1&&drawFinish(()=>.4).coins===2500
+  `));
+  assert(run("for(let i=2;i<39;i++)drawFinish(()=>.8);P.pity===39&&P.draws===39&&P.skins.length===2"));
+  assert(run("drawFinish(()=>.8).skin===11&&P.pity===0&&P.draws===40&&P.skin===1"));
+  assert(run("drawFinish(()=>.01).skin===10&&P.skins.length===4&&P.pity===0"));
+  assert(run("const balance=P.cash;drawFinish()===null&&P.cash===balance&&P.draws===41"))
+});
+
+test('存档可往返保留鱼获品质、仓库、保底与设置，坏文件、未知版本和异常数量被拒绝',()=>{
+  const {run}=client();
+  run(`
+    Object.assign(P,{cash:32000,name:'水库钓手',skin:11,skins:[0,11],pity:27,draws:67,fov:74,area:3,
+      zoomSens:.8,frameCap:60,steps:.35,skinFx:false,log:{11:{n:2,w:8.81}},bestRace:[0,102,341,0]});
+    acquireGear(1,3,4);wearGear(1,3);
+    P.bag=fishes.map((f,i)=>({f:i,t:Math.floor(i/3),v:54+i*100,w:f[1]}));
+    const file=serializeArchive(),read=parseArchive(file);
+  `);
+  assert(run("read.bag.length===18&&read.bag[11].t===3&&read.log[11].w===8.81&&read.stock[1][3]===3&&read.kit[1]===3"));
+  assert(run("read.pity===27&&read.draws===67&&read.skin===11&&!read.skinFx&&read.steps===.35&&read.zoomSens===.8&&read.frameCap===60&&read.area===3&&read.bestRace[2]===341"));
+  assert(run("!file.includes('resume')&&!file.includes('ticket')&&!file.includes('room')&&!file.includes('prediction')"));
+  assert(run("parseArchive(JSON.stringify({..._aj(),have:[[0,1,2],[0],[0]],kit:[1,0,0]})).stock[0][2]===1"));
+  for(const attack of ["o.version=99","o.profile.cash=-1","o.profile.stock[0][1]=-1","o.profile.kit[2]=88","o.profile.skins=[0,512]","o.profile.bag[1].t=5","o.profile.bag[2].v='x'","o.profile.log[11].n=.1"]){
+    assert.throws(()=>run("(()=>{const o=JSON.parse(file);"+attack+";parseArchive(JSON.stringify(o))})()"),/存档格式或版本不符/)
+  }
+  assert.throws(()=>run('parseArchive("{")'),/JSON/);
+  assert(run("P.cash===32000-870*4&&P.stock[1][3]===3&&P.kit[1]===3"))
+});
+
+test('沿岸巡逻在获得可靠线索后才转入草丛，伏击位置不悬空',()=>{
+  const {run}=client();
+  run('_at=makeWorld=()=>{};host=true');
+  for(const region of [0,1,2,3]){
+    run('switchMap('+region+');makeGame([fishData],true)');
+    assert.equal(run('sentries.length'),[0,8,16,28][region]);
+    assert(run("game.bots.every(o=>o.mode==='patrol'&&walkable(o.x,o.z)&&dist(o,game.players[0])>35)"));
+    assert(run("game.bots.filter(o=>brainFor(o).style==='quiet').length===4"));
+    assert(run("game.bots.every(m=>!postPatrol(m,brainFor(m)))"));
+    assert(run(`
+      game.bots.some(m=>{
+        const b=brainFor(m);b.clue={until:40,place:{x:m.x,z:m.z},weight:3};
+        if(!postPatrol(m,b))return false;
+        if(!walkable(b.blind.x,b.blind.z)||vegetation(b.blind.x,b.blind.z)<1.17)return false;
+        Object.assign(m,b.blind);_8z(m,.05,true);
+        return m.sneak&&m.mode==='ambush'&&[1,2].includes(m.stance)&&!m.moving
+      })
+    `))
+  }
+});
+
+test('安保丢失视线后只按最后目击的逃跑方向搜索，声音可以引来静步检查',()=>{
+  const {run}=client();
+  run(`
+    const {fish}=begin(),m=addBot(),brain=brainFor(m);
+    Object.assign(m,{x:663,z:-573,yaw:π/2});brain.style='scout';
+    const clear=lineClear;lineClear=()=>false;
+    _d9(m,.1);
+  `);
+  assert(run("m.mode==='patrol'&&brain.lock===-1"));
+  assert(run("lineClear=clear;_d9(m,.1);m.mode==='chase'&&brain.lock===fish.id"));
+  assert(run("game.t+=.1;fish.x+=.5;_d9(m,.1);fish.x=645;game.t+=.1;_d9(m,.1);m.mode==='search'&&brain.lock===-1&&brain.goal.x===668.5&&brain.sweep[0].x>669"));
+  assert(run("game.t+=2;brain.style='quiet';_36(fish,41);posture(m,.12);m.mode==='stalk'&&m.sneak&&m.stance===1&&dist(brain.goal,fish)>1"));
+  assert(run("!game.events.some(e=>e.k==='alarm')&&!_9j.includes('suspicion')&&!_9j.includes('threat')"))
+});
+
+test('监控只向附近安保通报一次看见的位置，遮挡后不跟踪，不向钓鱼方发事件',()=>{
+ const {run}=client();
+ run(`
+ const {fish,guard}=begin(),m=addBot();Object.assign(m,{x:661,z:-573});const b=brainFor(m);
+ const c={x:658,z:-573,kind:0,mount:3.2,y:heightAt(658,-573),arc:0,rate:.3,phase:0,range:39,base:π/2};
+ sentries=[c];scanSentries(game);
+ `);
+ assert(run("m.mode==='check'&&b.goal.x===fish.x&&game.events.every(e=>e.id===guard.id)"));
+ assert(run("game.t+=6;lineClear=()=>false;fish.x+=2;scanSentries(game);b.goal.x===668&&game.events.length===1"))
+});
+
+test('1 至 6 名玩家随机抽取不重复的停靠点，平分上下车，每个座位都可以操作',()=>{
+ const {run}=client();
+ run('_at=makeWorld=_8d=()=>{};host=true;room=null');
+ for(let i=0;i<4;i++){
+   run('switchMap('+i+')');
+   assert(run(`(()=>{
+     for(const q of exits){
+       game={routes:[[q.id,0,0]],players:[]};
+       const used=[];
+       for(let j=0;j<vehicleSeats[q.kind];j++){
+         const p={...landingPad(q,j,used),role:'fish',status:'in'};
+         if(!walkable(p.x,p.z)||used.some(o=>dist(o,p)<.9)||vehicleInSight(p,course(p,q.ride),Math.atan2(q.y+.77-_2p(p),dist(p,q.ride)))!==q)return false;
+         used.push(p)
+       }
+     }
+     for(let n=1;n<=6;n++)for(let k=0;k<30;k++){
+       const g=makeGame(Array.from({length:n},(_,id)=>({...fishData,id,preference:1})),n===1);
+       const ids=g.routes.map(r=>r[0]);
+       if(ids.length!==[0,1,2,2,3,3,4][n]||new Set(ids).size!==ids.length||exits.filter(q=>stopParked(q.id)).length!==ids.length)return false;
+       if(g.players.filter(p=>p.start===ids[0]).length!==ceil(n/2)||g.players.some(p=>p.seat>=vehicleSeats[stopKind(p.start)]||!ids.slice(0,2).includes(p.start)))return false
+     }
+     return true
+   })()`))
+ }
+});
+
+test('撤离必须对准载具交互，5 秒独占座位，移动或离线归还，满员后该载具离场',()=>{
+ const {run}=client();
+ run(`
+ const {fish}=begin();game.routes=[[18,0,0],[1,0,0]];const q=exits[18];
+ Object.assign(fish,landingPad(q,0,[]));const alt={...fish,id:2};game.players.push(alt);
+ const input={x:0,z:0,yaw:course(fish,q.ride),tilt:Math.atan2(q.y+.6-_2p(fish),dist(fish,q.ride)),interact:true};
+ const go=(p,i=input)=>boardVehicle(p,i,STEP,false);
+ `);
+ assert(run("go(fish,{...input,interact:false});go(fish,{...input,yaw:input.yaw+π});fish.exit===0"));
+ assert(run("go(fish);go(alt);fish.evac===18&&alt.exit===0&&seatCount(18)===0"));
+ assert(run("go(fish,{...input,x:1});go(alt);alt.exit>0&&!fish.exit"));
+ assert(run("alt.status='left';seatCount(18)===1"));
+ assert(run("for(let j=0;j<299;j++)go(fish);fish.status==='in'&&fish.exit>4.95"));
+ assert(run("go(fish);fish.status==='out'&&!stopParked(18)&&seatCount(18)===0&&seatCount(1)===2"))
+});
+
+test('五档原厂鱼竿从竿尾到手心均有实体握把，摇柄和竿尖位置有效',()=>{
+  const {run}=client();
+  assert(run(`(()=>{
+    const segments=[];rod=(a,b)=>segments.push([a,b]);hoop=line=()=>{};
+    for(let n=0;n<5;n++){
+      segments.length=0;
+      const r=_7x(v(),X,Z,UP,2.15,n,{rodSkin:0},{spin:0,pull:0});
+      if(!r.knob.every(Number.isFinite)||!r.tip.every(Number.isFinite))return false;
+      for(let i=-31;i<2;i++)if(!segments.some(([a,b])=>a[0]<=i/100+1e-7&&b[0]>=i/100-1e-7&&a[1]===0&&a[2]===0))return false
+    }
+    return true
+  })()`))
+});
+
+test('脚步与草木分开触发，静步安保不发出脚步，穿过灌木仍有轻响，停下无循环声',()=>{
+  const {run}=client();
+  run(`
+    const {fish,guard}=begin(),heard=[];
+    spatialCue=(ear,p,key,gain)=>heard.push({key,gain});
+    coverAt=()=>null;guard.moving=true;guard.sneak=true;
+    footSound(fish,guard);guard.x+=.11;footSound(fish,guard);
+  `);
+  assert(run('heard.length===0'));
+  assert(run("coverAt=()=>({kind:1});guard.x+=.09;footSound(fish,guard);heard.length===1&&heard[0].key==='bush'"));
+  assert(run("time+=1;footSound(fish,guard);heard.length===1"));
+  assert(run("fish.moving=true;footSound(fish,fish);fish.z-=.13;footSound(fish,fish);heard.at(-1).key==='bush'&&heard.at(-1).gain>heard[0].gain"));
+  assert(run("time+=1;coverAt=()=>({kind:0});fish.z-=.08;footSound(fish,fish);heard.at(-1).key==='reed'"));
+  assert(run("time+=1;coverAt=()=>({kind:0,meadow:true});fish.z-=.08;footSound(fish,fish);heard.at(-1).key==='grass'"))
+});
+
+test('房间外观只传款式编号，遮挡时不传位置，外观不能改变移动速度',()=>{
+  const {run}=client();
+  run(`
+    const {fish,guard}=begin();
+    fish.skin=11;fish.pins=[{x:640,z:-523,until:77}];fish.bag=[{v:500}];
+    const packed=packView({t:'state',to:1,g:snapshotFor(guard)});
+    const seen=_9l(packed.g.players[0],guard.id);
+    const owner=_9l(_9k(fish,true),fish.id);
+  `);
+  assert(run("seen.skin===11&&seen.bag.length===0&&!seen.pins&&!seen.skins&&!seen.stock"));
+  assert(run("owner.skin===11&&owner.bag[0].v===500&&owner.pins.length===1"));
+  assert(run("fish.x=899;const hidden=_9l(_9k(snapshotFor(guard).players[0],false),1);hidden.occluded&&hidden.x==null&&hidden.skin==null"));
+  assert(run("const plain={...guard},special={...guard,skin:10};for(let k=0;k<30;k++)for(const p of [plain,special])_8f(p,{x:1,z:0,yaw:π/2,sprint:true},STEP,true);dist(plain,special)===0&&plain.stam===special.stam"));
+  assert(run("_6q({...guard,skin:999},1).skin===0&&_6q({...fish,skin:10},2).skin===10"))
 });
