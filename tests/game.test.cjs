@@ -574,6 +574,22 @@ test('脚步与草木分开触发，静步安保不发出脚步，穿过灌木�
   assert(run("time+=1;coverAt=()=>({kind:0,meadow:true});fish.z-=.08;footSound(fish,fish);heard.at(-1).key==='grass'"))
 });
 
+test('联机甩竿、入水、刺鱼和上鱼的声音来自对应位置，每个动作只播一次',()=>{
+  const {run}=client();
+  run(`
+    const {fish,guard}=begin(),heard=[];
+    spatialCue=(ear,source,key)=>heard.push([ear.id,source===fish?'rod':'water',key]);
+    fish.rolling=0;
+    for(const phase of ['charge','swing','flight','retrieve','reel','land']){
+      fish.phase=phase;
+      fish.flo=['charge','swing'].includes(phase)?null:{x:fish.x+7,z:fish.z};
+      footSound(guard,fish);footSound(guard,fish)
+    }
+    fish.phase='swing';footSound(fish,fish);
+  `);
+  assert(run("heard.every(a=>a[0]===guard.id)&&heard.map(a=>a.slice(1).join('/')).join(',')==='rod/cast,water/plop,rod/strike,water/splash'"))
+});
+
 test('房间外观只传款式编号，遮挡时不传位置，外观不能改变移动速度',()=>{
   const {run}=client();
   run(`

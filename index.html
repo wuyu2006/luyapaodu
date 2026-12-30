@@ -465,7 +465,7 @@ button.itemTile.examined{outline:2px solid #ecebd6;outline-offset:-3px}
 #hud #counter.almost{color:#ffb083}
 #hud #mapBtn{overflow:hidden}
 #hud:not(.chart) #mapBtn.radar{width:var(--mini);height:var(--mini);background:#263733cc;border:2px solid #fffa;isolation:isolate}
-.mapface{display:block;position:absolute;width:100%;height:100%;inset:0;z-index:-1;pointer-events:none}
+.mapface{display:block;position:absolute;width:100%;height:calc(100% * 112 / 166);top:calc(100% * 27 / 166);left:0;z-index:-1;pointer-events:none}
 .mapface svg{position:absolute;top:0;left:0;width:100%;height:100%}
 #bearing{clip-path:polygon(50% 0,100% 100%,50% 79%,0 100%);background:#ffdc48;width:17%;height:21%;filter:drop-shadow(0 3px 2px black)}
 .mapcorner{position:absolute;display:flex;right:0;bottom:0;background:#032335cf;padding:.26em;color:#fff}
@@ -2249,10 +2249,18 @@ for(let i=0;i<20;i++){
 let x=x0+i*8;
 box(v(x,10,z0),8.08,29,5.48,0x939990);
 box(v(x,9,z0+2.84),6.6,20,.33,0x213b41);
+for(let y=3;y<20;y+=4)box(v(x,y,z0+3.1),6.7,.31,.38,0x436065);
+box(v(x+3.95,11,z0+3.53),1.14,24.6,2.2,0xb8afa0);
+box(v(x,21.6,z0+3.46),7.22,1.1,1.48,0x736b5d);
+box(v(x,26.25,z0+3.42),8.04,.17,.18,0x414b45);
+for(let k of [-3.94,0])box(v(x+k,25.67,z0+3.42),.15,1.3,.15,0x414b45);
 box(v(x,24,z0),8.2,2.25,7.32,0xbdbca8);
 if(i%4===0){
 box(v(x,27,z0),7,6.75,5.9,0xdbcab2);box(v(x,28.4,z0+.15),7.3,2.25,5.97,0x173743);
-box(v(x,30.58,z0),7.72,.67,6.59,0xb34424)
+for(let k of [-3.35,-1.13,1.13,3.35])box(v(x+k,28.36,z0+3.18),.25,2.4,.29,0xffdfa8);
+box(v(x,30.44,z0),8.16,.35,7.23,0x673724);
+rod(v(x,30.58,z0),v(x,32.45,z0),5.95,1.38,0xb34424,4);
+box(v(x,33.12,z0),.38,1.7,.38,0x443a34);box(v(x,34.12,z0),.56,.46,.56,0xff8147)
 }
 }
 }else if(area===1){
@@ -2265,7 +2273,20 @@ rod(v(x+4,y*.73,z),v(x+6,y*.81,z),25,24,0xb16b4b,8)
 for(let x=-540;x<532;x+=59){
 let w=r()*32+19,z=-714;
 box(v(x,w*.5,z),57,w,54,0x4b5a66);box(v(x,w,z),57,.5,54,0xe08e3a);
+// 远处的高窗、吊车斜撑与配重同山体一起静态批绘。
+box(v(x,w-4.7,z+27.3),53,3.5,.84,0x16333e);
+for(let k=-24;k<=24;k+=8)box(v(x+k,w-4.7,z+27.83),.74,3.85,.62,0x879199);
+box(v(x,w+.58,z+26.6),58,.9,3,0x875639);
+box(v(x,3.71,z+28.26),54,7.42,1.27,0x33424d);
+for(let k of [-18,0,18])box(v(x+k,4.48,z+29.03),10,8.96,.98,0x192d37);
 rod(v(x,0,z+49),v(x,59,z+49),6.2,2.7,0xd4872a);
+for(let k of [-1,1])rod(v(x+13*k,0,z+49),v(x,32,z+49),1.8,1.17,0xc07e31,4);
+box(v(x,48,z+21),8,7,9,0x5b5c54);
+box(v(x,53,z+58),6.2,5,5.7,0xe8ae55);
+box(v(x,53.6,z+58.25),6.33,2.64,5.86,0x243439);
+let hookHeight=17+7*cos(x);
+for(let k of [-1,1])box(v(x+k,47-hookHeight/2,z+86),.21,hookHeight,.21,0x24282e);
+box(v(x,46.8-hookHeight,z+86),4.9,1.7,2.68,0xe8a645);
 box(v(x,49,z+55),4,3,78,0xbe6a2d);
 for(let s of[-1,1])rod(v(x,60,z+49),v(x,51,z+55+37*s),.52,.52,0x38373a,5);
 }
@@ -5635,16 +5656,17 @@ ctx.restore()
 }
 function navCompass(p){
 const g=game;
-let _dr=p.role==='guard'?p.carry!==null:p.bag.length;
+if(p.role!=='fish')return;
+let _dr=p.bag.length;
 if(!_dr||p.status!=='in'||p.phase||g.practice||g.race||p.exit>0||zoomMap)return;
 let exit=pointOfReturn(p);if(!exit)return;let len=dist(p,exit);
 let a=_8(viewYaw,course(p,exit)),_9a=_j;
 ctx.save();let y=innerHeight*(_9a?.149:.104);
 ctx.translate(innerWidth/2,y);
-let text=(p.role==='fish'?exit.label:'交接')+'  '+ceil(len)+' m';
+let text=exit.label+'  '+ceil(len)+' m';
 ctx.font='bold '+(_9a?'12':'14')+'px "Microsoft YaHei"';
 let w=ctx.measureText(text).width;
-ctx.textAlign='center';ctx.shadowColor='#081720';ctx.shadowBlur=4;ctx.fillStyle=p.role==='fish'?_6g:gold;ctx.fillText(text,8,4);
+ctx.textAlign='center';ctx.shadowColor='#081720';ctx.shadowBlur=4;ctx.fillStyle=_6g;ctx.fillText(text,8,4);
 ctx.translate(-w/2-6,0);ctx.rotate(a);ctx.beginPath();ctx.moveTo(0,-7);ctx.lineTo(5,5);ctx.lineTo(0,2.8);ctx.lineTo(-5,5);ctx.fill();ctx.restore()
 }
 function drawOptics(w,h,ratio){
@@ -5923,7 +5945,7 @@ if(panel==='travel'&&room){delete room.draftMinutes;_29();return}
 if(['pause','quit','bag'].includes(panel)){_3q();return}
 if(state==='report'){_31();return}
 if(state==='play'){_2a();return}
-if(['lobby','connecting','pair'].includes(panel)){_9f();return}
+if(['lobby','connecting'].includes(panel)){_9f();return}
 if(room)_9e();else _22()
 }
 function sell(run){
@@ -6279,14 +6301,14 @@ p.score+=_9h;return'+'+_9h+' 分 · '+p.combo+' 连击'
 }
 function _9g(voyage=false){
 const col=(_28,text)=>'<div class="line"><strong>'+_28+'</strong><p>'+text+'</p></div>';
-const _20=_j?'左摇杆移动，右侧滑动观察。按「蹲下」或「趴下」降低身姿，点同一个键站起。点背包可放下鱼获，靠近鱼后点拾取。':'WASD 移动，Shift 冲刺，空格跳跃。C 蹲下，Z 趴下，再按一次站起。R 回头，按住右键或 V 用 2 倍望远镜，Q 投石，B 背包，F 拾取，M 打开地图。';
+const _20=_j?'摇杆移动，滑动空白处观察。按住「2×」使用望远镜，松开收起。再次点蹲下或趴下可站起。设置的触控页可切换摇杆左右手。':'WASD 移动，Shift 冲刺，空格跳跃。C 蹲下，Z 趴下，再按一次站起。R 回头，按住右键或 V 用 2 倍望远镜，Q 投石，B 背包，F 拾取，M 打开地图。';
 pop(voyage?'manual':'guide','help','湖岸手册',
 '<div class="guide">'+col('01　新手辅助','在岸边面向湖面，单击左键或 E 抛竿，等咬口再点一次。触屏点抛竿，再点收鱼。按住也能一键完成。')+
 col('02　移动与姿态',_20)+
 col('03　躲避巡逻','Q 扔石子，X 剪线。R 回头观察。')+
-col('04　带鱼撤离','靠近并看向载具，按 E 或点「撤离」后停留 5 秒。被捕会没收随身装备并扣除地图罚款，超时或中退会丢失随身装备。')+
+col('04　带鱼撤离','打开地图看本局撤离点和余座。靠近并对准载具，按 E 或点「撤离」，停留 5 秒，移动会取消。被捕会没收随身装备和鱼获并扣除地图罚款。超时或中退会丢失随身装备。')+
 col('05　手动控竿','按住左键或 E 蓄力，松开抛竿。1 米诺收停，2 波爬点抽，3 铅头钩沉底上挑。扬竿时重新按下，按住收、松开卸力，A / D 或摇杆反压。')+
-col('06　联机抓捕','正面贴近后点左键抓捕，冷却 1.5 秒。2 分钟内送到任一哨岗，获得 180 鱼币与竿价的 30%。F 拾鱼增加结算奖金。')+col('07　空中侦察','Q 起飞或返航，WASD 移动，空格上升、C 下降，右键放大。每次飞行 15 秒，起飞间隔 60 秒。离地 5 米后，左键、E 或「标记」记录 45 米内可见钓手的落点。标记固定 60 秒，返航后可在视野和地图查看。')+
+col('06　联机抓捕','面向附近的钓手，按左键或点「抓捕」，冷却 1.5 秒。成功后钓手直接前往管理员办公室结算。管理员获得 180 鱼币和竿价的 30%。拾鱼可增加奖金。')+col('07　空中侦察','Q 起飞或返航，WASD 移动，空格上升、C 下降，右键放大。每次飞行 15 秒，起飞间隔 60 秒。离地 5 米后，左键、E 或「标记」记录 45 米内可见钓手的落点。标记固定 60 秒，返航后可在视野和地图查看。')+
 '</div>',act('返回','close','primary fullwidth'),{size:'wide'})
 }
 const _6m='id role status x z yaw stance lowPose flatPose step moving fast sneak leap cover kit carry captor whistle phase lure doneAt gripAnim drone'.split(' '),
@@ -7193,14 +7215,16 @@ function footSound(ear,p){
   }
   if(p.gripAnim>.36&&!(s.grip>.16))spatialCue(ear,p,'fabric',P.effects*.54,8,.93);
   s.grip=p.gripAnim;
-  if(!mine&&p.flo&&p.phase!==s.phase){
-    if(p.phase==='retrieve')spatialCue(ear,p.flo,'plop',P.effects*.78,28);
-    if(p.phase==='land')spatialCue(ear,p.flo,'splash',P.effects*.77,35)
+  if(!mine&&p.phase!==s.phase){
+    if(p.phase==='swing'||p.phase==='flight'&&s.phase==='charge')spatialCue(ear,p,'cast',P.effects*.81,26);
+    if(p.phase==='retrieve'&&p.flo)spatialCue(ear,p.flo,'plop',P.effects*.78,28);
+    if(p.phase==='reel')spatialCue(ear,p,'strike',P.effects*.58,26,1.07);
+    if(p.phase==='land')spatialCue(ear,p.flo||p,'splash',P.effects*.77,35)
   }
   s.phase=p.phase;
   if(p.rolling>.28&&p.phase&&time>=s.ratchet){
     const drag=p.phase==='reel'&&p.surge>.66;
-    spatialCue(ear,p,drag?'drag':'reel',P.effects*(drag?.44:.32),p.phase==='reel'?22:15,.84+min(1,p.rolling)*.3);
+    spatialCue(ear,p,drag?'drag':'reel',P.effects*(drag?.44:.32),drag?31:p.phase==='reel'?25:15,.84+min(1,p.rolling)*.3);
     s.ratchet=time+(drag?.54:.352)
   }
   if(p.leap){s.air=true;return}
